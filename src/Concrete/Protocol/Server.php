@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Concrete\Package\McpServer\Protocol;
 
+use Concrete\Core\Application\Application;
 use Concrete\Core\Http\Request;
 use Concrete\Core\Package\PackageService;
 use Concrete\Core\Site\Service as SiteService;
@@ -12,7 +13,10 @@ use Concrete\Package\McpServer\Http\JsonResponder;
 use Concrete\Package\McpServer\Options;
 use Concrete\Package\McpServer\Tool\Caller;
 use Concrete\Package\McpServer\Tool\Catalog;
+use Concrete\Package\McpServer\Tool\Composite;
 use Concrete\Package\McpServer\Tool\InvalidArgumentsException;
+use Concrete\Package\McpServer\Tool\OperationFailedException;
+use Concrete\Package\McpServer\Tool\Operations;
 use Symfony\Component\HttpFoundation\Response;
 
 defined('C5_EXECUTE') or die('Access Denied.');
@@ -65,13 +69,30 @@ final class Server
      */
     private $options;
 
-    public function __construct(Catalog $catalog, Caller $caller, SiteService $siteService, PackageService $packageService, Options $options)
+    /**
+     * @var \Concrete\Package\McpServer\Tool\Operations
+     */
+    private $operations;
+
+    /**
+     * @var \Concrete\Core\Application\Application
+     */
+    private $app;
+
+    /**
+     * @var array<string, \Concrete\Package\McpServer\Tool\Composite>|null
+     */
+    private $compositeTools;
+
+    public function __construct(Catalog $catalog, Caller $caller, SiteService $siteService, PackageService $packageService, Options $options, Operations $operations, Application $app)
     {
         $this->catalog = $catalog;
         $this->caller = $caller;
         $this->siteService = $siteService;
         $this->packageService = $packageService;
         $this->options = $options;
+        $this->operations = $operations;
+        $this->app = $app;
     }
 
     /**
@@ -265,6 +286,11 @@ final class Server
                 $tools[] = $this->catalog->describe($tool);
             }
         }
+        foreach ($this->getCompositeTools() as $tool) {
+            if ($this->operations->exist($tool->getOperations()) && $this->operations->getMissingScopes($tool->getOperations(), $credentials) === []) {
+                $tools[] = $tool->describe();
+            }
+        }
         $tools[] = [
             'name' => self::TOOL_UNAVAILABLE,
             'title' => 'List unavailable tools',
@@ -301,6 +327,10 @@ final class Server
         if ($name === self::TOOL_UNAVAILABLE) {
             return $this->createToolResult($this->describeUnavailableTools($credentials), false);
         }
+        $compositeTool = $this->getCompositeTools()[$name] ?? null;
+        if ($compositeTool !== null && $this->operations->exist($compositeTool->getOperations())) {
+            return $this->callCompositeTool($compositeTool, $arguments, $request, $credentials);
+        }
         $tool = $this->catalog->getTool($name);
         if ($tool === null) {
             throw new RpcException(RpcException::INVALID_PARAMS, "Unknown tool: {$name}");
@@ -322,6 +352,40 @@ final class Server
         return $this->createToolResult($text === '' ? "Done (HTTP {$status}, no content)." : $text, false);
     }
 
+    /**
+     * @return array<string, \Concrete\Package\McpServer\Tool\Composite> by name
+     */
+    private function getCompositeTools(): array
+    {
+        if ($this->compositeTools === null) {
+            $this->compositeTools = [];
+            $tools = [
+                $this->app->make(Composite\GetPageContent::class),
+                $this->app->make(Composite\UpdatePageContent::class),
+            ];
+            foreach ($tools as $tool) {
+                $this->compositeTools[$tool->getName()] = $tool;
+            }
+        }
+
+        return $this->compositeTools;
+    }
+
+    private function callCompositeTool(Composite $tool, array $arguments, Request $request, Credentials $credentials): array
+    {
+        $missingScopes = $this->operations->getMissingScopes($tool->getOperations(), $credentials);
+        if ($missingScopes !== []) {
+            return $this->createToolResult('This tool can\'t be used. ' . $this->describeScopeSets($missingScopes), true);
+        }
+        try {
+            $result = $tool->call($arguments, $credentials, $request);
+        } catch (InvalidArgumentsException|OperationFailedException $x) {
+            return $this->createToolResult($x->getMessage(), true);
+        }
+
+        return $this->createToolResult($result->getText(), $result->isError());
+    }
+
     private function createToolResult(string $text, bool $isError): array
     {
         return ['content' => [['type' => 'text', 'text' => $text]], 'isError' => $isError];
@@ -339,6 +403,12 @@ final class Server
                 $description .= '.';
             }
             $lines[] = "- {$tool['name']}: {$description} " . $this->describeScopes($tool['scopes']);
+        }
+        foreach ($this->getCompositeTools() as $tool) {
+            $missingScopes = $this->operations->exist($tool->getOperations()) ? $this->operations->getMissingScopes($tool->getOperations(), $credentials) : [];
+            if ($missingScopes !== []) {
+                $lines[] = "- {$tool->getName()}: " . explode('. ', $tool->describe()['description'], 2)[0] . '. ' . $this->describeScopeSets($missingScopes);
+            }
         }
         if ($lines === []) {
             return 'No tools are hidden: the scopes granted to this connection allow to use all of them.';
@@ -362,6 +432,24 @@ final class Server
         $list = '`' . implode('`, `', $scopes) . '`';
 
         return count($scopes) === 1 ? "It needs the {$list} scope." : "It needs one of these scopes: {$list}.";
+    }
+
+    /**
+     * @param string[][] $sets every one of them must be satisfied
+     */
+    private function describeScopeSets(array $sets): string
+    {
+        $sets = array_values(array_unique($sets, SORT_REGULAR));
+        if (count($sets) === 1) {
+            return $this->describeScopes($sets[0]);
+        }
+        $items = [];
+        foreach ($sets as $scopes) {
+            $list = '`' . implode('`, `', $scopes) . '`';
+            $items[] = count($scopes) === 1 ? $list : "one of {$list}";
+        }
+
+        return 'It needs all these scopes: ' . implode('; ', $items) . '.';
     }
 
     private function getInstructions(Credentials $credentials): string

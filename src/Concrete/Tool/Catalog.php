@@ -12,7 +12,7 @@ use Concrete\Package\McpServer\Options;
 defined('C5_EXECUTE') or die('Access Denied.');
 
 /**
- * The tools of the MCP server: one for every operation of the API of this website.
+ * The tools that are operations of the API of this website: one for each of them.
  */
 final class Catalog
 {

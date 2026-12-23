@@ -87,6 +87,13 @@ There's no way for an AI agent to register itself: only who has the Client ID an
 
 The tools are built from the OpenAPI specification of the website, so they include the Express objects that are available in the API.
 
+Some custom tools make the most common jobs easier:
+
+- `get_page_content` reads a page as a document: its HTML and the text in it
+- `update_page_content` changes the contents of some blocks of a page, and optionally its properties, in one call. The changes go to a version of the page that is not approved: the visitors see them only when someone approves it
+
+They work through the REST API too, so they need the scopes of the operations they use (`pages:read` for the first one, `pages:update` and `pages:areas:update_block` for the second one).
+
 An AI agent sees only the tools that its scopes allow to use. The `list_unavailable_tools` tool lists the hidden ones, with the scopes they need.
 
 Uploading files isn't possible: a file can be added by passing its contents, an URL to download it from, or the name of a file in the incoming directory.
