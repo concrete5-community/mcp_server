@@ -67,6 +67,9 @@ The MCP server works only with the access tokens of that API integration: until 
 
 In the same page you can change the path of the MCP server (by default `/ccm/mcp`).
 
+You can also list the IP addresses and the ranges that can use the MCP server: for the other ones it's as if this package weren't installed.
+Keep in mind that the AI agents that run in the cloud connect from the IP addresses of their provider, not from the ones of the people using them.
+
 ## Connecting an AI agent
 
 Give the people who should use the MCP server:

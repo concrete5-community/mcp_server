@@ -22,6 +22,10 @@ final class Options
 
     private const CONFIG_PATH = self::CONFIG_PREFIX . 'path';
 
+    private const CONFIG_IP_FILTER = self::CONFIG_PREFIX . 'ipFilter';
+
+    private const CONFIG_ALLOWED_IPS = self::CONFIG_PREFIX . 'allowedIps';
+
     // Used when the configured path is not a valid one
     private const DEFAULT_PATH = '/ccm/mcp';
 
@@ -102,6 +106,41 @@ final class Options
         return preg_match('{^(/[A-Za-z0-9_\-]+)+$}D', $value) === 1;
     }
 
+    /**
+     * Whether only the allowed IP addresses can use the MCP server.
+     */
+    public function isIpFilterEnabled(): bool
+    {
+        return (bool) $this->config->get(self::CONFIG_IP_FILTER);
+    }
+
+    /**
+     * @return string[] IP addresses and ranges
+     */
+    public function getAllowedIps(): array
+    {
+        $value = $this->config->get(self::CONFIG_ALLOWED_IPS);
+
+        return is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+    }
+
+    /**
+     * @param string[] $allowedIps IP addresses and ranges
+     *
+     * @throws \Concrete\Core\Error\UserMessageException when the configuration file can't be written
+     *
+     * @return $this
+     *
+     * @see \Concrete\Package\McpServer\IpFilter::normalize()
+     */
+    public function setIpFilter(bool $enabled, array $allowedIps): self
+    {
+        $this->save(self::CONFIG_IP_FILTER, $enabled);
+        $this->save(self::CONFIG_ALLOWED_IPS, $allowedIps);
+
+        return $this;
+    }
+
     public function getClient(): ?Client
     {
         $identifier = $this->getClientIdentifier();
@@ -163,9 +202,11 @@ final class Options
     }
 
     /**
+     * @param string|bool|string[] $value
+     *
      * @throws \Concrete\Core\Error\UserMessageException when the configuration file can't be written
      */
-    private function save(string $key, string $value): void
+    private function save(string $key, $value): void
     {
         if (!$this->config->save($key, $value)) {
             throw new UserMessageException(t('Unable to save the configuration of the MCP server.'));

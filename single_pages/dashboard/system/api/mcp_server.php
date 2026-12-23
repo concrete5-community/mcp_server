@@ -10,6 +10,10 @@ defined('C5_EXECUTE') or die('Access Denied.');
  * @var array<string, string> $clients
  * @var Concrete\Core\Entity\OAuth\Client|null $client
  * @var string $path
+ * @var bool $ipFilter
+ * @var string $allowedIps
+ * @var string $ip
+ * @var bool $ipAllowed
  * @var bool $available
  * @var string[] $redirectUris
  * @var array $checkData
@@ -71,6 +75,19 @@ $icons = [
                 <?= t('If you change it, the AI agents already configured must be given the new address.') ?>
             </div>
         </div>
+        <div class="mb-3">
+            <div class="form-check">
+                <?= $form->checkbox('ipFilter', '1', $ipFilter) ?>
+                <?= $form->label('ipFilter', t('Only these IP addresses can use the MCP server'), ['class' => 'form-check-label']) ?>
+            </div>
+            <?= $form->textarea('allowedIps', $allowedIps, ['rows' => '3', 'spellcheck' => 'false']) ?>
+            <div class="form-text">
+                <?= t('IP addresses and ranges separated by spaces, for example %s.', '<code>203.0.113.7 198.51.100.0/24 2001:db8::/32</code>') ?>
+                <?= t('For the other IP addresses it\'s as if the MCP server did not exist.') ?>
+                <?= t('The AI agents that run in the cloud connect from the IP addresses of their provider, not from the ones of the people using them.') ?>
+                <?= t('Your IP address is %s.', '<code>' . h($ip) . '</code>') ?>
+            </div>
+        </div>
     </fieldset>
 
     <?php
@@ -126,7 +143,11 @@ $icons = [
         <fieldset class="mb-4">
             <legend><?= t('Check') ?></legend>
             <?php
-            if ($available) {
+            if (!$ipAllowed) {
+                ?>
+                <p class="text-muted"><?= t('The MCP server can\'t be checked from your IP address (%s): it\'s not among the ones that can use it.', h($ip)) ?></p>
+                <?php
+            } elseif ($available) {
                 ?>
                 <p><?= t('Check that the web server lets the AI agents reach what they need. The requests start from your browser: this does not tell whether the website can be reached from the internet.') ?></p>
                 <button type="button" class="btn btn-secondary" id="mcp-server-check"><?= t('Check now') ?></button>
@@ -173,7 +194,7 @@ if ($client !== null) {
     </script>
     <?php
 }
-if ($client !== null && $available) {
+if ($client !== null && $available && $ipAllowed) {
     $checkData['icons'] = $icons;
     $checkData['i18n'] = [
         'wrongOrigin' => t('You are not browsing the website at its canonical URL (%s): the browser may block the requests.'),

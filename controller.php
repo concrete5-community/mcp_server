@@ -10,6 +10,7 @@ use Concrete\Core\Package\Package;
 use Concrete\Core\Routing\Router;
 use Concrete\Package\McpServer\Http\DiscoveryController;
 use Concrete\Package\McpServer\Http\EndpointController;
+use IPLib\Address\AddressInterface;
 
 defined('C5_EXECUTE') or die('Access Denied.');
 
@@ -89,6 +90,10 @@ final class Controller extends Package implements ProviderInterface
 
     public function on_start(): void
     {
+        if (!$this->app->make(IpFilter::class)->isAllowed($this->app->make(AddressInterface::class))) {
+            // For the other IP addresses it's as if this package weren't installed
+            return;
+        }
         $router = $this->app->make(Router::class);
         $urls = $this->app->make(Urls::class);
         $router->all($urls->getEndpointPath(), [EndpointController::class, 'handle']);

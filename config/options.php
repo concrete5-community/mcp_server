@@ -12,4 +12,8 @@ return [
     'cacheLifetime' => 300,
     // Where the MCP server answers: the other addresses of this package start with it
     'path' => '/ccm/mcp',
+    // Whether only the IP addresses in allowedIps can use the MCP server
+    'ipFilter' => false,
+    // IP addresses and ranges: for the other ones it's as if this package weren't installed
+    'allowedIps' => [],
 ];

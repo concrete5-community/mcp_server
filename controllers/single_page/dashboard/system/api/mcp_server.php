@@ -7,9 +7,11 @@ namespace Concrete\Package\McpServer\Controller\SinglePage\Dashboard\System\Api;
 use Concrete\Core\Entity\OAuth\Client;
 use Concrete\Core\Error\UserMessageException;
 use Concrete\Core\Page\Controller\DashboardPageController;
+use Concrete\Package\McpServer\IpFilter;
 use Concrete\Package\McpServer\Options;
 use Concrete\Package\McpServer\PathValidator;
 use Concrete\Package\McpServer\Urls;
+use IPLib\Address\AddressInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 defined('C5_EXECUTE') or die('Access Denied.');
@@ -27,10 +29,15 @@ final class McpServer extends DashboardPageController
             }
         }
         $client = $options->getClient();
+        $ip = $this->app->make(AddressInterface::class);
         $this->set('requirements', $this->getRequirements($options, $urls));
         $this->set('clients', $clients);
         $this->set('client', $client);
         $this->set('path', $options->getPath());
+        $this->set('ipFilter', $options->isIpFilterEnabled());
+        $this->set('allowedIps', implode(' ', $options->getAllowedIps()));
+        $this->set('ip', (string) $ip);
+        $this->set('ipAllowed', $this->app->make(IpFilter::class)->isAllowed($ip));
         $this->set('available', $options->isAvailable());
         $this->set('redirectUris', $client === null ? [] : array_values(array_filter(explode('|', (string) $client->getSpecifiedRedirectUri()))));
         $this->set('checkData', [
@@ -59,11 +66,21 @@ final class McpServer extends DashboardPageController
         } catch (UserMessageException $x) {
             $this->error->add($x);
         }
+        $ipFilter = (bool) $this->request->request->get('ipFilter');
+        $allowedIps = [];
+        try {
+            $allowedIps = $this->app->make(IpFilter::class)->normalize((string) $this->request->request->get('allowedIps', ''));
+            if ($ipFilter && $allowedIps === []) {
+                $this->error->add(t('Specify the IP addresses that can use the MCP server, or let every IP address use it.'));
+            }
+        } catch (UserMessageException $x) {
+            $this->error->add($x);
+        }
         if ($this->error->has()) {
             return $this->view();
         }
         try {
-            $this->app->make(Options::class)->setClientIdentifier($identifier)->setPath($path);
+            $this->app->make(Options::class)->setClientIdentifier($identifier)->setPath($path)->setIpFilter($ipFilter, $allowedIps);
         } catch (UserMessageException $x) {
             $this->error->add($x);
 
