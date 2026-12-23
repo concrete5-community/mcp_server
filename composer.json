@@ -1,0 +1,49 @@
+{
+    "name": "concrete5-community/mcp_server",
+    "description": "A ConcreteCMS package that lets AI agents work with a website, by making it a Model Context Protocol (MCP) server",
+    "type": "concrete5-package",
+    "keywords": [
+        "concretecms",
+        "concrete",
+        "cms",
+        "concrete5",
+        "package",
+        "addon",
+        "mcp",
+        "model context protocol",
+        "ai",
+        "api"
+    ],
+    "homepage": "https://github.com/concrete5-community/mcp_server",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Michele Locati",
+            "email": "michele@locati.it",
+            "role": "maintainer",
+            "homepage": "https://mlocati.github.io"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/concrete5-community/mcp_server/issues",
+        "source": "https://github.com/concrete5-community/mcp_server"
+    },
+    "require": {
+        "php": ">=7.3",
+        "concretecms/core": "^9.5.8"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "funding": [
+        {
+            "type": "github",
+            "url": "https://github.com/sponsors/mlocati"
+        },
+        {
+            "type": "other",
+            "url": "https://paypal.me/mlocati"
+        }
+    ]
+}

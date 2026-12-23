@@ -1,0 +1,105 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+    tags-ignore:
+      - '**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+
+  check-php-syntax:
+    name: PHP ${{ matrix.php-version }} Syntax
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php-version:
+          - "7.3"
+          - "8.6"
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+      -
+        name: Install PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: opcache
+          coverage: none
+          tools: none
+      -
+        name: Check syntax
+        uses: mlocati/check-php-syntax@v1
+        with:
+          fail-on-warnings: true
+
+  check-php-coding-style:
+    name: PHP Coding Style
+    runs-on: ubuntu-latest
+    steps:
+      -
+        # The coding style rules are the ones of the core
+        name: Checkout Concrete
+        uses: actions/checkout@v7
+        with:
+          repository: mlocati-forks/concretecms
+          ref: api-roundtrip-v2
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          path: packages/mcp_server
+      -
+        name: Install PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: php-cs-fixer:v3
+      -
+        name: Check coding style
+        run: php-cs-fixer check --config=.php-cs-fixer.dist.php --diff --ansi --no-interaction -vvv --using-cache=no --show-progress=none packages/mcp_server
+
+  check-composer:
+    name: Check composer.json
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+      -
+        name: Install PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+      -
+        name: Check composer.json
+        run: composer --ansi --no-interaction validate --strict
+
+  check-development-leftovers:
+    name: Check Development Leftovers
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+      -
+        name: Search for debugger or xdebug_break
+        run: |
+          echo "Scanning for 'debugger' or 'xdebug_break'..."
+          matches=$(grep -Enr --include=\*.{js,php,ts} '(^|[^a-zA-Z0-9_])(debugger|xdebug_break)\b' . || true)
+          if [[ -n "$matches" ]]; then
+            echo "Found the following matches:"
+            echo "$matches"
+            echo "::error::Development leftovers found in the codebase."
+            exit 1
+          else
+            echo "No development leftovers found."
+          fi
