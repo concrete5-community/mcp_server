@@ -37,7 +37,10 @@ To use it, the `composer.json` of the website needs:
 
 ## Installation
 
-Without composer: copy this directory to the `packages` directory of the website, naming it `mcp_server`.
+Without composer:
+
+1. download the `mcp_server-v….zip` file from the [releases page](https://github.com/concrete5-community/mcp_server/releases/latest)
+2. extract it in the `packages` directory of the website
 
 With composer:
 
