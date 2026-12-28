@@ -7,11 +7,11 @@ defined('C5_EXECUTE') or die('Access Denied.');
  * @var Concrete\Core\Validation\CSRF\Token $token
  * @var Concrete\Core\Form\Service\Form $form
  * @var array[] $requirements
- * @var array<string, string> $clients
+ * @var array[] $clients every item has: identifier, name
  * @var Concrete\Core\Entity\OAuth\Client|null $client
  * @var string $path
  * @var bool $ipFilter
- * @var string $allowedIps
+ * @var array[] $allowedIps every item has: range, comment
  * @var string $ip
  * @var bool $ipAllowed
  * @var bool $available
@@ -25,10 +25,12 @@ $icons = [
     'error' => 'fas fa-times text-danger',
 ];
 ?>
-<form method="post" action="<?= h($view->action('save')) ?>">
-    <?php $token->output('mcp_server-save') ?>
+<form method="post" id="mcp-server-form" v-cloak @submit.prevent="save">
+    <div class="alert alert-danger" ref="errors" v-if="errors.length !== 0">
+        <div v-for="error in errors">{{ error }}</div>
+    </div>
 
-    <fieldset class="mb-4">
+    <fieldset class="mb-4" v-pre>
         <legend><?= t('Requirements') ?></legend>
         <ul class="list-unstyled">
             <?php
@@ -55,8 +57,11 @@ $icons = [
         <legend><?= t('Access') ?></legend>
         <div class="mb-3">
             <?= $form->label('client', t('API integration')) ?>
-            <?= $form->select('client', ['' => t('** None: the MCP server is disabled')] + $clients, $client === null ? '' : $client->getIdentifier()) ?>
-            <div class="form-text">
+            <select class="form-select" id="client" v-model="client">
+                <option value=""><?= t('** None: the MCP server is disabled') ?></option>
+                <option v-for="item in clients" :key="item.identifier" :value="item.identifier">{{ item.name }}</option>
+            </select>
+            <div class="form-text" v-pre>
                 <?= t('The MCP server works only for the people who are given the Client ID and the Client Secret of this API integration, and who can sign in to this website.') ?>
                 <?= t('They can use the scopes that the API integration allows, within the permissions of their own user.') ?>
                 <a href="<?= h(URL::to('/dashboard/system/api/integrations')) ?>"><?= t('Manage the API integrations') ?></a>
@@ -64,25 +69,40 @@ $icons = [
         </div>
         <div class="mb-3">
             <?= $form->label('path', t('Path of the MCP server')) ?>
-            <?= $form->text('path', $path, [
-                'required' => 'required',
-                'spellcheck' => 'false',
-                'pattern' => '(/[A-Za-z0-9_\-]+)+',
-                'title' => t('The path must start with a slash, and its parts can only contain letters, digits, dashes and underscores.'),
-            ]) ?>
-            <div class="form-text">
+            <input type="text" class="form-control" id="path" v-model.trim="path" required spellcheck="false" pattern="(/[A-Za-z0-9_\-]+)+" title="<?= t('The path must start with a slash, and its parts can only contain letters, digits, dashes and underscores.') ?>" />
+            <div class="form-text" v-pre>
                 <?= t('The address of the MCP server is the one of this website followed by this path.') ?>
                 <?= t('If you change it, the AI agents already configured must be given the new address.') ?>
             </div>
         </div>
         <div class="mb-3">
             <div class="form-check">
-                <?= $form->checkbox('ipFilter', '1', $ipFilter) ?>
+                <input type="checkbox" class="form-check-input" id="ipFilter" v-model="ipFilter" />
                 <?= $form->label('ipFilter', t('Only these IP addresses can use the MCP server'), ['class' => 'form-check-label']) ?>
             </div>
-            <?= $form->textarea('allowedIps', $allowedIps, ['rows' => '3', 'spellcheck' => 'false']) ?>
-            <div class="form-text">
-                <?= t('IP addresses and ranges separated by spaces, for example %s.', '<code>203.0.113.7 198.51.100.0/24 2001:db8::/32</code>') ?>
+            <table class="table table-sm table-borderless align-middle mb-1">
+                <thead>
+                    <tr>
+                        <th class="w-50"><?= t('IP address or range') ?></th>
+                        <th class="w-50"><?= t('Comment') ?></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="(row, index) in rows" :key="row.id">
+                        <td><input type="text" class="form-control font-monospace" v-model="row.range" spellcheck="false" aria-label="<?= t('IP address or range') ?>" /></td>
+                        <td><input type="text" class="form-control" v-model="row.comment" maxlength="255" aria-label="<?= t('Comment') ?>" /></td>
+                        <td>
+                            <button type="button" class="btn btn-link text-danger" :class="{invisible: isEmpty(row)}" @click="rows.splice(index, 1)" title="<?= t('Remove') ?>" aria-label="<?= t('Remove') ?>">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="form-text" v-pre>
+                <?= t('IP addresses and ranges, for example %s.', '<code>203.0.113.7</code>, <code>198.51.100.0/24</code>, <code>2001:db8::/32</code>') ?>
+                <?= t('The comments are for you only, for example to tell whose an IP address is.') ?>
                 <?= t('For the other IP addresses it\'s as if the MCP server did not exist.') ?>
                 <?= t('The AI agents that run in the cloud connect from the IP addresses of their provider, not from the ones of the people using them.') ?>
                 <?= t('Your IP address is %s.', '<code>' . h($ip) . '</code>') ?>
@@ -95,70 +115,51 @@ $icons = [
         ?>
         <fieldset class="mb-4">
             <legend><?= t('What to configure in the AI agents') ?></legend>
-            <div class="alert alert-info d-none" id="mcp-server-agents-unsaved">
+            <div class="alert alert-info" v-if="unsaved">
                 <?= t('Save to see the data of the API integration and of the path you chose.') ?>
             </div>
-            <div id="mcp-server-agents-data">
-                <div class="mb-3">
-                    <label class="form-label" for="mcp-server-endpoint"><?= t('Address of the MCP server') ?></label>
-                    <input type="text" class="form-control" id="mcp-server-endpoint" readonly onclick="this.select()" value="<?= h($checkData['endpoint']) ?>" />
-                </div>
-                <div class="mb-3">
-                    <label class="form-label"><?= t('Client ID, Client Secret and scopes') ?></label>
-                    <div>
-                        <?= t('The Client ID and the scopes are in the page of the API integration.') ?>
-                        <?= t('The Client Secret was displayed when the API integration was created: it can\'t be read again.') ?>
-                        <a href="<?= h(URL::to('/dashboard/system/api/integrations', 'view_client', $client->getIdentifier())) ?>"><?= t('View the API integration') ?></a>
+            <div v-show="!unsaved">
+                <div v-pre>
+                    <div class="mb-3">
+                        <label class="form-label" for="mcp-server-endpoint"><?= t('Address of the MCP server') ?></label>
+                        <input type="text" class="form-control" id="mcp-server-endpoint" readonly onclick="this.select()" value="<?= h($checkData['endpoint']) ?>" />
                     </div>
-                </div>
-                <div class="mb-3">
-                    <label class="form-label"><?= t('Redirect URIs accepted by the API integration') ?></label>
-                    <?php
-                    if ($redirectUris === []) {
-                        ?>
-                        <div class="text-danger"><?= t('None: nobody can sign in.') ?></div>
+                    <div class="mb-3">
+                        <label class="form-label"><?= t('Client ID, Client Secret and scopes') ?></label>
+                        <div>
+                            <?= t('The Client ID and the scopes are in the page of the API integration.') ?>
+                            <?= t('The Client Secret was displayed when the API integration was created: it can\'t be read again.') ?>
+                            <a href="<?= h(URL::to('/dashboard/system/api/integrations', 'view_client', $client->getIdentifier())) ?>"><?= t('View the API integration') ?></a>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label"><?= t('Redirect URIs accepted by the API integration') ?></label>
                         <?php
-                    } else {
-                        ?>
-                        <ul class="mb-1">
-                            <?php
-                            foreach ($redirectUris as $redirectUri) {
-                                ?>
-                                <li><code><?= h($redirectUri) ?></code></li>
-                                <?php
-                            }
+                        if ($redirectUris === []) {
                             ?>
-                        </ul>
-                        <?php
-                    }
-                    ?>
-                    <div class="form-text">
-                        <?= t('Every AI agent has its own, to be found in its documentation and added to the API integration. For example, Claude uses %s.', '<code>https://claude.ai/api/mcp/auth_callback</code>') ?>
-                        <a href="<?= h(URL::to('/dashboard/system/api/integrations', 'edit', $client->getIdentifier())) ?>"><?= t('Edit the API integration') ?></a>
+                            <div class="text-danger"><?= t('None: nobody can sign in.') ?></div>
+                            <?php
+                        } else {
+                            ?>
+                            <ul class="mb-1">
+                                <?php
+                                foreach ($redirectUris as $redirectUri) {
+                                    ?>
+                                    <li><code><?= h($redirectUri) ?></code></li>
+                                    <?php
+                                }
+                                ?>
+                            </ul>
+                            <?php
+                        }
+                        ?>
+                        <div class="form-text">
+                            <?= t('Every AI agent has its own, to be found in its documentation and added to the API integration. For example, Claude uses %s.', '<code>https://claude.ai/api/mcp/auth_callback</code>') ?>
+                            <a href="<?= h(URL::to('/dashboard/system/api/integrations', 'edit', $client->getIdentifier())) ?>"><?= t('Edit the API integration') ?></a>
+                        </div>
                     </div>
                 </div>
             </div>
-        </fieldset>
-
-        <fieldset class="mb-4">
-            <legend><?= t('Check') ?></legend>
-            <?php
-            if (!$ipAllowed) {
-                ?>
-                <p class="text-muted"><?= t('The MCP server can\'t be checked from your IP address (%s): it\'s not among the ones that can use it.', h($ip)) ?></p>
-                <?php
-            } elseif ($available) {
-                ?>
-                <p><?= t('Check that the web server lets the AI agents reach what they need. The requests start from your browser: this does not tell whether the website can be reached from the internet.') ?></p>
-                <button type="button" class="btn btn-secondary" id="mcp-server-check"><?= t('Check now') ?></button>
-                <ul class="list-unstyled mt-3" id="mcp-server-check-results"></ul>
-                <?php
-            } else {
-                ?>
-                <p class="text-muted"><?= t('The MCP server can be checked once the requirements are met.') ?></p>
-                <?php
-            }
-            ?>
         </fieldset>
         <?php
     }
@@ -166,34 +167,124 @@ $icons = [
 
     <div class="ccm-dashboard-form-actions-wrapper">
         <div class="ccm-dashboard-form-actions">
-            <button class="btn btn-primary float-end" type="submit"><?= t('Save') ?></button>
+            <button class="btn btn-primary float-end" type="submit" :disabled="busy"><?= t('Save') ?></button>
         </div>
     </div>
 </form>
 <?php
 if ($client !== null) {
     ?>
-    <script>
-    (function() {
-        'use strict';
-        const SAVED = <?= json_encode(['client' => $client->getIdentifier(), 'path' => $path], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-        const client = document.getElementById('client');
-        const path = document.getElementById('path');
-
-        // What's displayed is about the saved values
-        function update() {
-            const unsaved = client.value !== SAVED.client || path.value !== SAVED.path;
-            document.getElementById('mcp-server-agents-unsaved').classList.toggle('d-none', !unsaved);
-            document.getElementById('mcp-server-agents-data').classList.toggle('d-none', unsaved);
+    <fieldset class="mb-4">
+        <legend><?= t('Check') ?></legend>
+        <?php
+        if (!$ipAllowed) {
+            ?>
+            <p class="text-muted"><?= t('The MCP server can\'t be checked from your IP address (%s): it\'s not among the ones that can use it.', h($ip)) ?></p>
+            <?php
+        } elseif ($available) {
+            ?>
+            <p><?= t('Check that the web server lets the AI agents reach what they need. The requests start from your browser: this does not tell whether the website can be reached from the internet.') ?></p>
+            <button type="button" class="btn btn-secondary" id="mcp-server-check"><?= t('Check now') ?></button>
+            <ul class="list-unstyled mt-3" id="mcp-server-check-results"></ul>
+            <?php
+        } else {
+            ?>
+            <p class="text-muted"><?= t('The MCP server can be checked once the requirements are met.') ?></p>
+            <?php
         }
-
-        client.addEventListener('change', update);
-        path.addEventListener('input', update);
-        update();
-    })();
-    </script>
+        ?>
+    </fieldset>
     <?php
 }
+?>
+<script>
+$(function() {
+    'use strict';
+    const DATA = <?= json_encode(
+        [
+            'saveUrl' => (string) $view->action('save'),
+            'token' => $token->generate('mcp_server-save'),
+            'clients' => $clients,
+            'client' => $client === null ? '' : $client->getIdentifier(),
+            'path' => $path,
+            'ipFilter' => $ipFilter,
+            'allowedIps' => $allowedIps,
+        ],
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    ) ?>;
+    let lastRowId = 0;
+
+    function createRow(range, comment) {
+        return {id: ++lastRowId, range, comment};
+    }
+
+    Concrete.Vue.activateContext('cms', function(Vue, config) {
+        new Vue({
+            el: '#mcp-server-form',
+            data() {
+                return {
+                    clients: DATA.clients,
+                    client: DATA.clients.some((item) => item.identifier === DATA.client) ? DATA.client : '',
+                    path: DATA.path,
+                    ipFilter: DATA.ipFilter,
+                    rows: DATA.allowedIps.map((row) => createRow(row.range, row.comment)),
+                    busy: false,
+                    errors: [],
+                };
+            },
+            computed: {
+                // What's displayed about the AI agents is about the saved values
+                unsaved() {
+                    return this.client !== DATA.client || this.path !== DATA.path;
+                },
+            },
+            watch: {
+                rows: {
+                    deep: true,
+                    immediate: true,
+                    // There's always an empty row where to type a new IP address
+                    handler() {
+                        if (!this.rows.some(this.isEmpty)) {
+                            this.rows.push(createRow('', ''));
+                        }
+                    },
+                },
+            },
+            methods: {
+                isEmpty(row) {
+                    return row.range.trim() === '' && row.comment.trim() === '';
+                },
+                async save() {
+                    if (this.busy) {
+                        return;
+                    }
+                    this.busy = true;
+                    this.errors = [];
+                    try {
+                        await ConcreteFetch.json(DATA.saveUrl, {
+                            method: 'POST',
+                            body: {
+                                ccm_token: DATA.token,
+                                client: this.client,
+                                path: this.path,
+                                ipFilter: this.ipFilter ? 1 : 0,
+                                allowedIps: this.rows.filter((row) => !this.isEmpty(row)).map((row) => ({range: row.range, comment: row.comment})),
+                            },
+                        });
+                    } catch (e) {
+                        this.errors = e.responseData && Array.isArray(e.responseData.errors) && e.responseData.errors.length !== 0 ? e.responseData.errors : [e.message];
+                        this.busy = false;
+                        this.$nextTick(() => this.$refs.errors.scrollIntoView({block: 'center'}));
+                        return;
+                    }
+                    window.location.reload();
+                },
+            },
+        });
+    });
+});
+</script>
+<?php
 if ($client !== null && $available && $ipAllowed) {
     $checkData['icons'] = $icons;
     $checkData['i18n'] = [

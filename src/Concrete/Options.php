@@ -115,17 +115,25 @@ final class Options
     }
 
     /**
-     * @return string[] IP addresses and ranges
+     * @return array<string, string> the comments (empty if there's none), by IP address or range
      */
     public function getAllowedIps(): array
     {
         $value = $this->config->get(self::CONFIG_ALLOWED_IPS);
+        $result = [];
+        if (is_array($value)) {
+            foreach ($value as $range => $comment) {
+                if (is_string($range)) {
+                    $result[$range] = is_string($comment) ? $comment : '';
+                }
+            }
+        }
 
-        return is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+        return $result;
     }
 
     /**
-     * @param string[] $allowedIps IP addresses and ranges
+     * @param array<string, string> $allowedIps the comments, by IP address or range
      *
      * @throws \Concrete\Core\Error\UserMessageException when the configuration file can't be written
      *

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Concrete\Package\McpServer;
 
-use Concrete\Core\Error\UserMessageException;
+use Concrete\Core\Error\ErrorList\ErrorList;
 use IPLib\Address\AddressInterface;
 use IPLib\Factory;
 
@@ -26,29 +26,39 @@ final class IpFilter
     }
 
     /**
-     * @param string $list IP addresses and ranges, separated by spaces
+     * @param array $rows what people typed: every row should have a range (an IP address or a range) and a comment
+     * @param \Concrete\Core\Error\ErrorList\ErrorList $errors where to add what's wrong with the rows
      *
-     * @throws \Concrete\Core\Error\UserMessageException when some of them can't be understood
-     *
-     * @return string[] the same ones in their canonical form, without duplicates
+     * @return array<string, string> the comments of the rows that are fine, by IP address or range in its canonical form
      */
-    public function normalize(string $list): array
+    public function normalize(array $rows, ErrorList $errors): array
     {
         $result = [];
         $invalid = [];
-        foreach (preg_split('/\s+/', $list, -1, PREG_SPLIT_NO_EMPTY) as $item) {
+        $repeated = [];
+        foreach ($rows as $row) {
+            $item = is_array($row) && is_string($row['range'] ?? null) ? trim($row['range']) : '';
+            $comment = is_array($row) && is_string($row['comment'] ?? null) ? trim((string) preg_replace('/\s+/', ' ', $row['comment'])) : '';
+            if ($item === '' && $comment === '') {
+                continue;
+            }
             $range = Factory::parseRangeString($item);
             if ($range === null) {
-                $invalid[] = $item;
+                $invalid[] = $item === '' ? $comment : $item;
+            } elseif (isset($result[$range->toString()])) {
+                $repeated[] = $item;
             } else {
-                $result[] = $range->toString();
+                $result[$range->toString()] = $comment;
             }
         }
         if ($invalid !== []) {
-            throw new UserMessageException(t('These are neither IP addresses nor ranges of IP addresses: %s', implode(' ', $invalid)));
+            $errors->add(t('These are neither IP addresses nor ranges of IP addresses: %s', implode(', ', $invalid)));
+        }
+        if ($repeated !== []) {
+            $errors->add(t('These IP addresses or ranges are listed more than once: %s', implode(', ', $repeated)));
         }
 
-        return array_values(array_unique($result));
+        return $result;
     }
 
     /**
@@ -62,7 +72,7 @@ final class IpFilter
         if ($address === null) {
             return false;
         }
-        foreach ($this->options->getAllowedIps() as $item) {
+        foreach (array_keys($this->options->getAllowedIps()) as $item) {
             $range = Factory::parseRangeString($item);
             if ($range !== null && $range->contains($address)) {
                 return true;
