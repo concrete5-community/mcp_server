@@ -12,6 +12,7 @@ use Concrete\Package\McpServer\Options;
 use Concrete\Package\McpServer\PathValidator;
 use Concrete\Package\McpServer\Urls;
 use IPLib\Address\AddressInterface;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 defined('C5_EXECUTE') or die('Access Denied.');
@@ -25,7 +26,7 @@ final class McpServer extends DashboardPageController
         $clients = [];
         if ($options->isApiEnabled()) {
             foreach ($this->entityManager->getRepository(Client::class)->findBy([], ['name' => 'ASC']) as $client) {
-                $clients[$client->getIdentifier()] = $client->getName();
+                $clients[] = ['identifier' => $client->getIdentifier(), 'name' => $client->getName()];
             }
         }
         $client = $options->getClient();
@@ -35,7 +36,11 @@ final class McpServer extends DashboardPageController
         $this->set('client', $client);
         $this->set('path', $options->getPath());
         $this->set('ipFilter', $options->isIpFilterEnabled());
-        $this->set('allowedIps', implode(' ', $options->getAllowedIps()));
+        $allowedIps = [];
+        foreach ($options->getAllowedIps() as $range => $comment) {
+            $allowedIps[] = ['range' => $range, 'comment' => $comment];
+        }
+        $this->set('allowedIps', $allowedIps);
         $this->set('ip', (string) $ip);
         $this->set('ipAllowed', $this->app->make(IpFilter::class)->isAllowed($ip));
         $this->set('available', $options->isAvailable());
@@ -51,7 +56,10 @@ final class McpServer extends DashboardPageController
         return null;
     }
 
-    public function save(): ?Response
+    /**
+     * Called with ConcreteFetch: the page shows the errors and keeps what people typed.
+     */
+    public function save(): JsonResponse
     {
         if (!$this->token->validate('mcp_server-save')) {
             $this->error->add($this->token->getErrorMessage());
@@ -67,28 +75,26 @@ final class McpServer extends DashboardPageController
             $this->error->add($x);
         }
         $ipFilter = (bool) $this->request->request->get('ipFilter');
-        $allowedIps = [];
-        try {
-            $allowedIps = $this->app->make(IpFilter::class)->normalize((string) $this->request->request->get('allowedIps', ''));
-            if ($ipFilter && $allowedIps === []) {
-                $this->error->add(t('Specify the IP addresses that can use the MCP server, or let every IP address use it.'));
+        $rows = $this->request->request->all()['allowedIps'] ?? null;
+        $numErrors = count($this->error->getList());
+        $allowedIps = $this->app->make(IpFilter::class)->normalize(is_array($rows) ? $rows : [], $this->error);
+        if ($ipFilter && $allowedIps === [] && count($this->error->getList()) === $numErrors) {
+            $this->error->add(t('Specify the IP addresses that can use the MCP server, or let every IP address use it.'));
+        }
+        if (!$this->error->has()) {
+            try {
+                $this->app->make(Options::class)->setClientIdentifier($identifier)->setPath($path)->setIpFilter($ipFilter, $allowedIps);
+            } catch (UserMessageException $x) {
+                $this->error->add($x);
             }
-        } catch (UserMessageException $x) {
-            $this->error->add($x);
         }
         if ($this->error->has()) {
-            return $this->view();
+            return new JsonResponse($this->error, Response::HTTP_BAD_REQUEST);
         }
-        try {
-            $this->app->make(Options::class)->setClientIdentifier($identifier)->setPath($path)->setIpFilter($ipFilter, $allowedIps);
-        } catch (UserMessageException $x) {
-            $this->error->add($x);
-
-            return $this->view();
-        }
+        // Displayed when the page is loaded again
         $this->flash('success', $identifier === '' ? t('The MCP server has been disabled.') : t('The MCP server has been configured.'));
 
-        return $this->buildRedirect('/dashboard/system/api/mcp_server');
+        return new JsonResponse(['saved' => true]);
     }
 
     /**

@@ -35,6 +35,13 @@ final class Controller extends Package implements ProviderInterface
     protected $phpVersionRequired = '7.3';
 
     /**
+     * The version being upgraded (empty when it's not known).
+     *
+     * @var string
+     */
+    private static $upgradingFromVersion = '';
+
+    /**
      * {@inheritdoc}
      *
      * @see \Concrete\Core\Package\Package::getPackageName()
@@ -86,6 +93,24 @@ final class Controller extends Package implements ProviderInterface
     {
         parent::upgrade();
         $this->installContentFile('config/install.xml');
+        if (self::$upgradingFromVersion !== '' && version_compare(self::$upgradingFromVersion, '0.3.0', '<')) {
+            $this->addCommentsToAllowedIps();
+        }
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @see \Concrete\Core\Package\Package::upgradeCoreData()
+     */
+    public function upgradeCoreData(): void
+    {
+        $entity = $this->getPackageEntity();
+        if (self::$upgradingFromVersion === '' && $entity !== null) {
+            // The only moment to read it: the version of the entity is about to become the new one
+            self::$upgradingFromVersion = (string) $entity->getPackageVersion();
+        }
+        parent::upgradeCoreData();
     }
 
     public function on_start(): void
@@ -104,5 +129,28 @@ final class Controller extends Package implements ProviderInterface
         $router->get($urls->getJwksPath(), [DiscoveryController::class, 'jwks']);
         $router->get(Urls::PATH_AUTHORIZATION_SERVER, [DiscoveryController::class, 'authorizationServer']);
         $router->get(Urls::PATH_OPENID_CONFIGURATION, [DiscoveryController::class, 'openidConfiguration']);
+    }
+
+    /**
+     * Before 0.3.0 the allowed IP addresses were a list: now they are the keys, and the values are their comments.
+     */
+    private function addCommentsToAllowedIps(): void
+    {
+        $config = $this->getFileConfig();
+        $allowedIps = $config->get('options.allowedIps');
+        if (!is_array($allowedIps)) {
+            return;
+        }
+        $migrated = [];
+        foreach ($allowedIps as $key => $value) {
+            if (!is_int($key)) {
+                $migrated[$key] = $value;
+            } elseif (is_string($value) && !isset($migrated[$value])) {
+                $migrated[$value] = '';
+            }
+        }
+        if ($migrated !== $allowedIps) {
+            $config->save('options.allowedIps', $migrated);
+        }
     }
 }
