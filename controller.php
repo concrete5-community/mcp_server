@@ -18,7 +18,7 @@ final class Controller extends Package implements ProviderInterface
 {
     protected $pkgHandle = 'mcp_server';
 
-    protected $pkgVersion = '0.2.0';
+    protected $pkgVersion = '0.3.0';
 
     /**
      * {@inheritdoc}
